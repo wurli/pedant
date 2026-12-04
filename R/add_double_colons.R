@@ -72,8 +72,10 @@ add_double_colons <- function(code = NULL,
   # Regular expression to extract function calls
   backticks_fns <- "`[^`]+`(?= *[(])"
   syntactic_fns <- "(?<=[^a-zA-Z._]|^)[a-zA-Z._]+(?= *[(])"
-  exclude_dcs   <- "(?<!::)"
-  funs_regex    <- sprintf("%s(%s|%s)", exclude_dcs, backticks_fns, syntactic_fns)
+  call_name     <- sprintf("(?:%s|%s)", backticks_fns, syntactic_fns)
+  # Advance past a member name while leaving its arguments eligible for matches.
+  skip_members  <- paste0("[$][[:space:]]*", call_name, "(*SKIP)(*FAIL)")
+  funs_regex    <- paste0(skip_members, "|(?<!::)", call_name)
 
   all_calls   <- str_extract_all(code, funs_regex)
   called_funs <- unique(all_calls)

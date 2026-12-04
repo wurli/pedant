@@ -31,3 +31,11 @@ test_that("add_double_colons works", {
   )
   
 })
+
+test_that("member calls keep their names and still qualify calls in arguments", {
+  input <- "helper$alias(1); helper $\t`alias`(alias(model)); stats::alias(model)"
+  expected <- "helper$alias(1); helper $\t`alias`(stats::alias(model)); stats::alias(model)"
+
+  expect_identical(add_double_colons(input, "stats"), expected)
+  expect_no_warning(add_double_colons("helper$\ncustom_method(1)", "stats"))
+})
