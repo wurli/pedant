@@ -72,3 +72,7 @@ cat(add_double_colons(code, c("dplyr", "stats")))
 
 cat(add_double_colons(code, c("stats", "dplyr")))
 }
+\seealso{
+\code{\link[=qualify_file]{qualify_file()}}, \code{\link[=qualify_dir]{qualify_dir()}} and \code{\link[=qualify_pkg]{qualify_pkg()}} to transform
+files in place.
+}

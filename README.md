@@ -50,6 +50,21 @@ cat(add_double_colons(code))
     ##     dplyr::filter(mpg > 20) %>%
     ##     dplyr::summarise(dplyr::across(dplyr::everything(), n_distinct))
 
+## Files, directories and packages
+
+`qualify_file()`, `qualify_dir()` and `qualify_pkg()` rewrite R scripts
+and the R chunks of R Markdown and Quarto files in place. Unless you set
+`use_packages`, a script is qualified with the packages it attaches with
+`library()` or `require()`, and a file in a package’s `R/` directory
+with the packages the package imports. A message shows the packages
+used.
+
+``` r
+qualify_file("analysis.R")
+qualify_dir("scripts")
+qualify_pkg()
+```
+
 # Why?
 
 Often, during package development I forget to use explicit function
