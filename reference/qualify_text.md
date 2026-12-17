@@ -100,7 +100,7 @@ script <- tempfile(fileext = ".R")
 writeLines(c("library(dplyr)", "filter(mtcars, mpg > 20)"), script)
 qualify_file(script)
 #> Inferred `use_packages`. Pass it explicitly to silence this message:
-#> * /tmp/RtmpMaLbLl/file1b661ce7dce9.R: use_packages = c("dplyr", "datasets", "utils", "grDevices", "graphics", "stats", "methods", "base")
+#> * /tmp/RtmpLdW7TP/file1c4132269b42.R: use_packages = c("dplyr", "datasets", "utils", "grDevices", "graphics", "stats", "methods", "base")
 readLines(script)
 #> [1] "library(dplyr)"                  "dplyr::filter(mtcars, mpg > 20)"
 ```

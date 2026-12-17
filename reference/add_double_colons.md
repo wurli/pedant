@@ -60,6 +60,12 @@ within the scope of the assignment or function. Incomplete code, such as
 a selection that ends with a pipe or starts with `} else {`, is
 qualified from its tokens alone.
 
+Calls inside model formulas, such as `y ~ s(x) + offset(z)`, are left
+unchanged, because modelling functions recognise terms like
+[`offset()`](https://rdrr.io/r/stats/offset.html) and `s()` by name.
+One-sided formulas that use the pronouns `.x`, `.y` or `..1`, as in
+`purrr::map(x, ~ f(.x))`, are function bodies and are qualified.
+
 ## See also
 
 [`qualify_file()`](https://wurli.github.io/pedant/reference/qualify_text.md),

@@ -100,6 +100,10 @@ to names that the code assigns or receives as function arguments, within
 the scope of the assignment or function. Incomplete code, such as a
 selection that ends with a pipe or starts with <code>} else {</code>, is qualified from
 its tokens alone.</p>
+<p>Calls inside model formulas, such as <code>y ~ s(x) + offset(z)</code>, are left
+unchanged, because modelling functions recognise terms like <code><a href="https://rdrr.io/r/stats/offset.html" class="external-link">offset()</a></code> and
+<code>s()</code> by name. One-sided formulas that use the pronouns <code>.x</code>, <code>.y</code> or <code>..1</code>,
+as in <code>purrr::map(x, ~ f(.x))</code>, are function bodies and are qualified.</p>
     </div>
     <div class="section level2">
     <h2 id="see-also">See also<a class="anchor" aria-label="anchor" href="#see-also"></a></h2>
