@@ -1,0 +1,5 @@
+url: https://wurli.github.io/pedant/
+
+template:
+  bootstrap: 5
+  light-switch: true
