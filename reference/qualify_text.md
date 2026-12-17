@@ -86,6 +86,18 @@ and reported in a message, as code that can be passed to `use_packages`:
   `librarian::shelf()`, are skipped with a warning, because their
   packages can't be inferred.
 
+Other files of the same project and R's startup profiles
+(`Rprofile.site` and the nearest `.Rprofile`, else `~/.Rprofile`, with
+the files they source) may attach further packages before a script runs.
+A call that only one such package exports, and base does not, is
+qualified with it. A call that such a package could mask, such as
+[`filter()`](https://dplyr.tidyverse.org/reference/filter.html) from
+stats when `.Rprofile` attaches dplyr, is left unchanged with a warning.
+Packages attached in the current R session can also leave a call
+unchanged, but never decide its prefix. The project is the nearest
+directory with `.git`, `DESCRIPTION`, an `.Rproj` file, `renv.lock`,
+`_quarto.yml` or `.here` below the home directory.
+
 In all files of a package, imported functions, see
 [`imported_functions()`](https://wurli.github.io/pedant/reference/current_packages.md),
 and the functions that the package defines are left unchanged.
@@ -100,7 +112,7 @@ script <- tempfile(fileext = ".R")
 writeLines(c("library(dplyr)", "filter(mtcars, mpg > 20)"), script)
 qualify_file(script)
 #> Inferred `use_packages`. Pass it explicitly to silence this message:
-#> * /tmp/RtmpLdW7TP/file1c4132269b42.R: use_packages = c("dplyr", "datasets", "utils", "grDevices", "graphics", "stats", "methods", "base")
+#> * /tmp/RtmpdtPjOX/file1b5f24a28afa.R: use_packages = c("dplyr", "datasets", "utils", "grDevices", "graphics", "stats", "methods", "base")
 readLines(script)
 #> [1] "library(dplyr)"                  "dplyr::filter(mtcars, mpg > 20)"
 ```

@@ -121,7 +121,16 @@ packages. A later call takes precedence, as on the search path. Files that
 call <code><a href="https://rdrr.io/r/base/source.html" class="external-link">source()</a></code>, attach packages by variable or attach them with other
 functions, such as <code>librarian::shelf()</code>, are skipped with a warning,
 because their packages can't be inferred.</p></li>
-</ul><p>In all files of a package, imported functions, see <code><a href="current_packages.html">imported_functions()</a></code>,
+</ul><p>Other files of the same project and R's startup profiles (<code>Rprofile.site</code>
+and the nearest <code>.Rprofile</code>, else <code>~/.Rprofile</code>, with the files they source)
+may attach further packages before a script runs. A call that only one such
+package exports, and base does not, is qualified with it. A call that such a
+package could mask, such as <code><a href="https://dplyr.tidyverse.org/reference/filter.html" class="external-link">filter()</a></code> from stats when <code>.Rprofile</code> attaches
+dplyr, is left unchanged with a warning. Packages attached in the current R
+session can also leave a call unchanged, but never decide its prefix. The
+project is the nearest directory with <code>.git</code>, <code>DESCRIPTION</code>, an <code>.Rproj</code>
+file, <code>renv.lock</code>, <code>_quarto.yml</code> or <code>.here</code> below the home directory.</p>
+<p>In all files of a package, imported functions, see <code><a href="current_packages.html">imported_functions()</a></code>,
 and the functions that the package defines are left unchanged.</p>
     </div>
 
@@ -134,7 +143,7 @@ and the functions that the package defines are left unchanged.</p>
 <span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/base/writeLines.html" class="external-link">writeLines</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"library(dplyr)"</span>, <span class="st">"filter(mtcars, mpg &gt; 20)"</span><span class="op">)</span>, <span class="va">script</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="fu">qualify_file</span><span class="op">(</span><span class="va">script</span><span class="op">)</span></span></span>
 <span class="r-msg co"><span class="r-pr">#&gt;</span> Inferred `use_packages`. Pass it explicitly to silence this message:</span>
-<span class="r-msg co"><span class="r-pr">#&gt;</span> * /tmp/RtmpLdW7TP/file1c4132269b42.R: use_packages = c("dplyr", "datasets", "utils", "grDevices", "graphics", "stats", "methods", "base")</span>
+<span class="r-msg co"><span class="r-pr">#&gt;</span> * /tmp/RtmpdtPjOX/file1b5f24a28afa.R: use_packages = c("dplyr", "datasets", "utils", "grDevices", "graphics", "stats", "methods", "base")</span>
 <span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/base/readLines.html" class="external-link">readLines</a></span><span class="op">(</span><span class="va">script</span><span class="op">)</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] "library(dplyr)"                  "dplyr::filter(mtcars, mpg &gt; 20)"</span>
 </code></pre></div>
