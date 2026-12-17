@@ -152,3 +152,35 @@ test_that("CRLF line endings and the keep.parse.data option are handled", {
   on.exit(options(op), add = TRUE)
   expect_identical(add_double_colons("filter(df)", "dplyr"), "dplyr::filter(df)")
 })
+
+test_that("calls in model formulas stay unchanged and lambdas are qualified", {
+  expect_identical(
+    add_double_colons("lm(y ~ x + offset(log(n)), d)", "stats"),
+    "stats::lm(y ~ x + offset(log(n)), d)"
+  )
+  expect_identical(
+    add_double_colons("case_when(x > 1 ~ lag(x)); across(a:b, ~ lag(.x, ..1))", "dplyr"),
+    "dplyr::case_when(x > 1 ~ lag(x)); dplyr::across(a:b, ~ dplyr::lag(.x, ..1))"
+  )
+  expect_identical(
+    add_double_colons("across(a, ~ lm(y ~ s(.x)))", c("dplyr", "stats")),
+    "dplyr::across(a, ~ stats::lm(y ~ s(.x)))"
+  )
+  # Formulas in incomplete selections are found from the tokens
+  expect_identical(
+    add_double_colons("f <- y ~ x\ndf %>%\n  filter(a) %>%", "dplyr"),
+    "f <- y ~ x\ndf %>%\n  dplyr::filter(a) %>%"
+  )
+  expect_identical(
+    add_double_colons("fit <- lm(y ~ x + offset(z),\n  data = filter(d, ok)) %>%", c("dplyr", "stats")),
+    "fit <- stats::lm(y ~ x + offset(z),\n  data = dplyr::filter(d, ok)) %>%"
+  )
+})
+
+test_that("mgcv smooths stay unqualified", {
+  skip_if_not_installed("mgcv")
+  expect_identical(
+    add_double_colons("gam(y ~ s(x) + te(a, b), data = d)", "mgcv"),
+    "mgcv::gam(y ~ s(x) + te(a, b), data = d)"
+  )
+})

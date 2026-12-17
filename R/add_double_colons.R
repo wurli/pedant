@@ -25,6 +25,11 @@
 #' selection that ends with a pipe or starts with `} else {`, is qualified from
 #' its tokens alone.
 #'
+#' Calls inside model formulas, such as `y ~ s(x) + offset(z)`, are left
+#' unchanged, because modelling functions recognise terms like `offset()` and
+#' `s()` by name. One-sided formulas that use the pronouns `.x`, `.y` or `..1`,
+#' as in `purrr::map(x, ~ f(.x))`, are function bodies and are qualified.
+#'
 #' @param code Code to transform. Either a character vector or `NULL`, in which
 #'   case any highlighted code (in RStudio) will be used.
 #' @param use_packages A character vector of package names. The order is
@@ -109,11 +114,13 @@ qualify_calls <- function(code, use_packages, ignore_functions,
   funs   <- strip_quotes(calls$text)
 
   # Names that the code binds refer to those bindings
-  skip <- funs %in% ignore_functions | if (parsed$complete) {
-    bound_in_scope(parsed$pd, calls, funs)
-  } else {
-    funs %in% bound_anywhere(parsed$pd)
-  }
+  skip <- funs %in% ignore_functions |
+    in_model_formula(parsed$pd, calls, parsed$complete) |
+    if (parsed$complete) {
+      bound_in_scope(parsed$pd, calls, funs)
+    } else {
+      funs %in% bound_anywhere(parsed$pd)
+    }
 
   pkg_lookup <- lapply(use_packages, getNamespaceExports)
   find_pkg <- function(fun) {
@@ -342,6 +349,93 @@ bound_anywhere <- function(pd) {
 is_assignment <- function(pd) {
   pd$token %in% c("LEFT_ASSIGN", "EQ_ASSIGN", "RIGHT_ASSIGN") & pd$text != ":="
 }
+
+# Whether each call is inside a model formula, such as `y ~ s(x) + offset(z)`.
+# Modelling functions recognise terms like offset() and s() by name, so a
+# qualified call can change or break the model. One-sided formulas that use
+# the lambda pronouns .x, .y or ..1, as in purrr::map(x, ~ f(.x)), are function
+# bodies and do not count.
+in_model_formula <- function(pd, calls, complete) {
+
+  if (nrow(calls) == 0 || !any(pd$token == "'~'")) {
+    return(logical(nrow(calls)))
+  }
+  if (!complete) {
+    return(in_formula_tokens(pd, calls))
+  }
+
+  row_of <- integer(max(pd$id))
+  row_of[pd$id] <- seq_len(nrow(pd))
+  tilde <- which(pd$token == "'~'")
+  formula_rows <- row_of[pd$parent[tilde]]
+  is_formula <- logical(nrow(pd))
+  is_formula[formula_rows] <- TRUE
+
+  nearest_formula <- function(id) {
+    while (id != 0 && !is_formula[row_of[id]]) id <- pd$parent[row_of[id]]
+    id
+  }
+
+  # A pronoun marks every formula around it, so `~ lm(y ~ s(.x))` is a lambda
+  is_lambda <- logical(nrow(pd))
+  for (i in which(pd$token == "SYMBOL" & is_pronoun(pd$text))) {
+    f <- nearest_formula(pd$parent[i])
+    while (f != 0) {
+      is_lambda[row_of[f]] <- TRUE
+      f <- nearest_formula(pd$parent[row_of[f]])
+    }
+  }
+  # A one-sided formula starts with its tilde
+  one_sided <- pd$line1[tilde] == pd$line1[formula_rows] &
+    pd$col1[tilde] == pd$col1[formula_rows]
+  is_lambda[formula_rows] <- is_lambda[formula_rows] & one_sided
+
+  vapply(calls$parent, function(id) {
+    f <- nearest_formula(id)
+    f != 0 && !is_lambda[row_of[f]]
+  }, logical(1))
+
+}
+
+# Without a syntax tree, a formula runs from its tilde to the next comma or
+# closing bracket at the same depth. At the top level it also ends at a line
+# break that does not follow an operator.
+in_formula_tokens <- function(pd, calls) {
+  term <- pd[pd$terminal & pd$token != "COMMENT", ]
+  term <- term[order(term$line1, term$col1), ]
+  n <- nrow(term)
+  closes <- term$token %in% c("')'", "']'", "'}'")
+  change <- term$token %in% c("'('", "'['", "'{'") + 2 * (term$token == "LBB") - closes
+  depth  <- cumsum(c(0, change[-n]))
+  starts <- c("'('", "','", "EQ_SUB", "EQ_ASSIGN", "LEFT_ASSIGN", "'{'", "';'")
+
+  masked <- logical(n)
+  for (i in which(term$token == "'~'")) {
+    d <- depth[i]
+    j <- i + 1
+    while (j <= n && depth[j] >= d &&
+           !(depth[j] == d && (closes[j] || term$token[j] %in% c("','", "';'"))) &&
+           !(d == 0 && term$line1[j] > term$line2[j - 1] &&
+               !term$token[j - 1] %in% continuing_tokens)) {
+      j <- j + 1
+    }
+    span <- seq_len(j - i - 1) + i
+    lambda <- (i == 1 || term$token[i - 1] %in% starts) &&
+      any(term$token[span] == "SYMBOL" & is_pronoun(term$text[span]))
+    if (!lambda) masked[span] <- TRUE
+  }
+
+  masked[match(paste(calls$line1, calls$col1), paste(term$line1, term$col1))]
+}
+
+is_pronoun <- function(x) grepl("^([.][xy]|[.][.][0-9]+)$", x)
+
+# Tokens after which an expression continues on the next line
+continuing_tokens <- c(
+  "'~'", "SPECIAL", "PIPE", "'+'", "'-'", "'*'", "'/'", "'^'", "AND", "AND2",
+  "OR", "OR2", "EQ", "NE", "GT", "GE", "LT", "LE", "LEFT_ASSIGN", "EQ_ASSIGN",
+  "RIGHT_ASSIGN", "'?'", "':'", "'!'"
+)
 
 # Parser column of each character. The parser expands tabs to the next
 # multiple of 8 when it counts columns.
