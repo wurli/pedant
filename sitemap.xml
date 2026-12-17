@@ -1,11 +1,12 @@
 <urlset xmlns = 'http://www.sitemaps.org/schemas/sitemap/0.9'>
-<url><loc>/404.html</loc></url>
-<url><loc>/LICENSE-text.html</loc></url>
-<url><loc>/LICENSE.html</loc></url>
-<url><loc>/authors.html</loc></url>
-<url><loc>/index.html</loc></url>
-<url><loc>/reference/add_double_colons.html</loc></url>
-<url><loc>/reference/current_packages.html</loc></url>
-<url><loc>/reference/index.html</loc></url>
+<url><loc>https://wurli.github.io/pedant/404.html</loc></url>
+<url><loc>https://wurli.github.io/pedant/LICENSE-text.html</loc></url>
+<url><loc>https://wurli.github.io/pedant/LICENSE.html</loc></url>
+<url><loc>https://wurli.github.io/pedant/authors.html</loc></url>
+<url><loc>https://wurli.github.io/pedant/index.html</loc></url>
+<url><loc>https://wurli.github.io/pedant/reference/add_double_colons.html</loc></url>
+<url><loc>https://wurli.github.io/pedant/reference/current_packages.html</loc></url>
+<url><loc>https://wurli.github.io/pedant/reference/index.html</loc></url>
+<url><loc>https://wurli.github.io/pedant/reference/qualify_text.html</loc></url>
 </urlset>
 
