@@ -38,7 +38,7 @@ using the currently attached packages (i.e. the ones attached by calls to
 \item \strong{Package development}: If it detects that the current context is package
 development it will make function calls explicit using packages in the
 'Imports' field of the package \code{DESCRIPTION}. If the package being developed
-imports any packages in their entirety (i.e if \verb{Import pkg} appears in the
+imports any packages in their entirety (i.e. if \code{import(pkg)} appears in the
 \code{NAMESPACE} file), calls to functions from these packages will be left
 unchanged.
 See \code{current_packages()} for more information.

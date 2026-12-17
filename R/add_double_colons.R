@@ -13,7 +13,7 @@
 #' - **Package development**: If it detects that the current context is package
 #' development it will make function calls explicit using packages in the
 #' 'Imports' field of the package `DESCRIPTION`. If the package being developed
-#' imports any packages in their entirety (i.e if `Import pkg` appears in the
+#' imports any packages in their entirety (i.e. if `import(pkg)` appears in the
 #' `NAMESPACE` file), calls to functions from these packages will be left
 #' unchanged.
 #' See `current_packages()` for more information.
