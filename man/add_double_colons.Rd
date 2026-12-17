@@ -50,6 +50,11 @@ to names that the code assigns or receives as function arguments, within
 the scope of the assignment or function. Incomplete code, such as a
 selection that ends with a pipe or starts with \verb{\} else \{}, is qualified from
 its tokens alone.
+
+Calls inside model formulas, such as \code{y ~ s(x) + offset(z)}, are left
+unchanged, because modelling functions recognise terms like \code{offset()} and
+\code{s()} by name. One-sided formulas that use the pronouns \code{.x}, \code{.y} or \code{..1},
+as in \code{purrr::map(x, ~ f(.x))}, are function bodies and are qualified.
 }
 \examples{
 code <- "
