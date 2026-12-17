@@ -56,6 +56,19 @@ Often, during package development I forget to use explicit function
 calls and am then faced with the onerous task of cleaning up my own
 code. I wrote this package so I can continue this bad habit.
 
+# Related packages
+
+`add_double_colons()` qualifies calls in a block of R code in one pass.
+
+- To list the functions and packages used in one or more files, use
+  [funspotr](https://github.com/brshallo/funspotr).
+- To add or remove namespace qualifiers from code or a function, use
+  `scope()` or `unscope()` from
+  [colonoscopy](https://github.com/TylerGrantSmith/colonoscopy).
+- To review suggested prefixes interactively in RStudio and choose which
+  package to use when a name is shared, use the addin from
+  [prefixer](https://github.com/dreamRs/prefixer).
+
 # Bug reports / feature requests
 
 Please post these as issues on
