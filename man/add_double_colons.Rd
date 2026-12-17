@@ -20,7 +20,7 @@ important here - see examples for details.}
 \item{ignore_functions}{Functions to ignore when applying the transformation}
 }
 \value{
-The transformed \code{code} as a character string
+The transformed \code{code}, with the same length as \code{code}
 }
 \description{
 This function takes a block of code and seeks to make all function calls
@@ -43,6 +43,13 @@ imports any packages in their entirety (i.e. if \code{import(pkg)} appears in th
 unchanged.
 See \code{current_packages()} for more information.
 }
+
+Function calls are found with R's own parser. Strings, comments,
+\code{pkg::fun()}, \code{obj$fun()} and \code{obj@fun()} are left unchanged. So are calls
+to names that the code assigns or receives as function arguments, within
+the scope of the assignment or function. Incomplete code, such as a
+selection that ends with a pipe or starts with \verb{\} else \{}, is qualified from
+its tokens alone.
 }
 \examples{
 code <- "
