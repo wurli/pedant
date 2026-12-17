@@ -17,7 +17,8 @@ current_packages(
 )
 }
 \arguments{
-\item{dir}{The current working directory}
+\item{dir}{The directory to inspect. Package files are found in \code{dir} or
+in one of its parent directories.}
 
 \item{base_packages}{Default packages to include}
 
@@ -39,7 +40,8 @@ package development, the currently attached packages (as given by \code{search()
 are used. Note that if \code{{pkgload}} is not installed then the latter option is
 always used.
 \item \code{imported_functions()} looks for a package \code{NAMESPACE} file and returns the
-names of all imported functions. If a \code{NAMESPACE} file is not found, or if
-\code{{pkgload}} is not loaded, \code{NULL} is returned.
+names of all imported functions, including every export of a package
+imported with \code{import(pkg)}. If a \code{NAMESPACE} file is not found, or if
+\code{{pkgload}} is not installed, \code{NULL} is returned.
 }
 }
