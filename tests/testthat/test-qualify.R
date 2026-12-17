@@ -6,12 +6,27 @@ local_file <- function(lines, ext = ".R", dir = tempfile("qualify"), env = paren
   path
 }
 
+# Point R's startup profiles at `lines`, so the tester's own profiles don't count
+local_profiles <- function(lines = NULL, env = parent.frame()) {
+  old <- Sys.getenv(c("R_PROFILE", "R_PROFILE_USER"), unset = NA)
+  user <- tempfile("Rprofile")
+  if (!is.null(lines)) writeLines(lines, user)
+  Sys.setenv(R_PROFILE = tempfile("Rprofile.site"), R_PROFILE_USER = user)
+  do.call(on.exit, list(bquote({
+    for (var in names(.(old))) {
+      if (is.na(.(old)[[var]])) Sys.unsetenv(var) else do.call(Sys.setenv, as.list(.(old)[var]))
+    }
+  }), add = TRUE), envir = env)
+  invisible(user)
+}
+
 test_that("qualify_text() matches add_double_colons()", {
   code <- "filter(df, x > 1) %>% select(y)"
   expect_identical(qualify_text(code, "dplyr"), add_double_colons(code, "dplyr"))
 })
 
 test_that("qualify_file() uses the packages a script attaches", {
+  local_profiles()
   script <- local_file(c("library(dplyr)", "mtcars %>% filter(mpg > 20)", "x[, 1]"))
 
   expect_message(out <- qualify_file(script), 'use_packages = c\\("dplyr"')
@@ -93,6 +108,7 @@ test_that("qualify_pkg() leaves imports and the package's own functions alone", 
 })
 
 test_that("markdown chunks are qualified together", {
+  local_profiles()
   doc <- local_file(c(
     "```{r}", "library(dplyr)", "lag <- function(x) c(NA, x[-length(x)])", "```",
     "```{r, eval = FALSE}", "sketch(", "```",
@@ -107,6 +123,7 @@ test_that("markdown chunks are qualified together", {
 })
 
 test_that("scripts that attach packages indirectly are skipped", {
+  local_profiles()
   sourced <- local_file(c("source('setup.R')", "filter(df, x > 1)"))
   dynamic <- local_file(c("pkg <- 'dplyr'", "library(pkg, character.only = TRUE)", "filter(df)"))
   mapped  <- local_file(c("invisible(lapply('dplyr', library, character.only = TRUE))", "filter(df)"))
@@ -130,6 +147,7 @@ test_that("scripts that attach packages indirectly are skipped", {
 })
 
 test_that("library() order and pacman::p_load() follow the search path", {
+  local_profiles()
   script <- local_file(c(
     "library(dplyr)", "library(stats)", "pacman::p_load(tools)",
     "base::Negate(is.null)(1)", "filter(df)"
@@ -151,6 +169,7 @@ test_that("a byte order mark is kept", {
 })
 
 test_that("package files keep calls to the package's own functions", {
+  local_profiles()
   skip_if_not_installed("pkgload")
   pkg <- tempfile("pkg")
   dir.create(file.path(pkg, "R"), recursive = TRUE)
@@ -163,6 +182,8 @@ test_that("package files keep calls to the package's own functions", {
   ), file.path(pkg, "R", "a.R"))
   writeLines("use <- function(df) arrange(lag(df))", file.path(pkg, "R", "b.R"))
   writeLines("lag(1:3)", file.path(pkg, "tests", "test.R"))
+  # The package itself is not installed and must not count as a rival
+  writeLines("library(foo)", file.path(pkg, "vignette.Rmd"))
 
   # A second run must not change the result of the first
   for (i in 1:2) suppressMessages(qualify_dir(pkg))
@@ -172,4 +193,89 @@ test_that("package files keep calls to the package's own functions", {
   )
   expect_identical(readLines(file.path(pkg, "R", "b.R")), "use <- function(df) arrange(lag(df))")
   expect_identical(readLines(file.path(pkg, "tests", "test.R")), "lag(1:3)")
+})
+
+test_that("packages attached elsewhere make conflicting calls ambiguous", {
+  skip_if(any(c("package:dplyr", "package:tools") %in% search()))
+  local_profiles(c(
+    "library(dplyr)",
+    "options(defaultPackages = c(getOption('defaultPackages'), 'tools'))"
+  ))
+  script <- local_file(c("mutate(df, y = lag(x))", "file_ext('a.R')"))
+
+  expect_warning(
+    suppressMessages(qualify_file(script)),
+    "`lag\\(\\)` \\(stats or dplyr\\)"
+  )
+  expect_identical(readLines(script), c("dplyr::mutate(df, y = lag(x))", "tools::file_ext('a.R')"))
+})
+
+test_that("packages attached by other files of the project count", {
+  local_profiles()
+  helpers <- local_file("filter(df, x > 1)")
+  writeLines(c("library(dplyr)", "source('helpers.R')"), file.path(dirname(helpers), "main.R"))
+
+  expect_warning(
+    suppressMessages(qualify_file(helpers)),
+    "`filter\\(\\)` \\(stats or dplyr\\)"
+  )
+  expect_identical(readLines(helpers), "filter(df, x > 1)")
+})
+
+test_that("packages attached in the session can only leave calls unchanged", {
+  local_profiles()
+  skip_if("package:dplyr" %in% search())
+  suppressPackageStartupMessages(library(dplyr))
+  on.exit(detach("package:dplyr"), add = TRUE)
+  script <- local_file(c("filter(df, x > 1)", "select(df, a)"))
+
+  warnings <- character()
+  withCallingHandlers(
+    suppressMessages(qualify_file(script)),
+    warning = function(w) {
+      warnings <<- c(warnings, conditionMessage(w))
+      invokeRestart("muffleWarning")
+    }
+  )
+  expect_match(warnings, "`filter\\(\\)` \\(stats or dplyr\\)", all = FALSE)
+  expect_match(warnings, "Couldn't find packages exporting 1 function\\(s\\): `select\\(\\)`", all = FALSE)
+  expect_identical(readLines(script), c("filter(df, x > 1)", "select(df, a)"))
+})
+
+test_that("profiles are followed into sourced files and base counts as a rival", {
+  profile <- local_profiles("source('startup.R')")
+  writeLines("library(dplyr)", file.path(dirname(profile), "startup.R"))
+  on.exit(unlink(file.path(dirname(profile), "startup.R")), add = TRUE)
+  script <- local_file(c("filter(df, x > 1)", "intersect(a, b)"))
+
+  warnings <- character()
+  withCallingHandlers(
+    suppressMessages(qualify_file(script)),
+    warning = function(w) {
+      warnings <<- c(warnings, conditionMessage(w))
+      invokeRestart("muffleWarning")
+    }
+  )
+  expect_match(warnings, "`filter\\(\\)` \\(stats or dplyr\\)")
+  expect_match(warnings, "`intersect\\(\\)` \\(dplyr or base\\)")
+  expect_identical(readLines(script), c("filter(df, x > 1)", "intersect(a, b)"))
+})
+
+test_that("unreadable project files and a home directory with .git are handled", {
+  skip_on_os("windows")
+  local_profiles()
+  home <- tempfile("home")
+  dir.create(file.path(home, ".git"), recursive = TRUE)
+  dir.create(file.path(home, "project"))
+  old <- Sys.getenv("HOME")
+  Sys.setenv(HOME = home)
+  on.exit({Sys.setenv(HOME = old); unlink(home, recursive = TRUE)}, add = TRUE)
+  writeLines("library(dplyr)", file.path(home, "elsewhere.R"))
+  script <- file.path(home, "project", "a.R")
+  writeLines(c("filter(df, x > 1)"), script)
+  file.symlink(file.path(home, "missing.R"), file.path(home, "project", "broken.R"))
+
+  expect_identical(project_root(file.path(home, "project")), file.path(home, "project"))
+  expect_message(out <- qualify_file(script), "use_packages")
+  expect_identical(readLines(script), "stats::filter(df, x > 1)")
 })

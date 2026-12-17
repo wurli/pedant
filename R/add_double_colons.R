@@ -90,8 +90,16 @@ add_double_colons <- function(code = NULL,
 
 }
 
+# `attached` are packages that the code attaches itself. `uncertain` are
+# packages that may or may not be attached when the code runs, and `maskers`
+# are packages that may mask others but are never used to qualify a call. A
+# call that resolves to another package, but that an uncertain package or a
+# masker also exports, is left unchanged, because its meaning depends on how
+# the code is run. So is a call to an uncertain package that base also
+# exports.
 qualify_calls <- function(code, use_packages, ignore_functions,
-                          allow_partial = TRUE) {
+                          allow_partial = TRUE, attached = NULL,
+                          uncertain = NULL, maskers = NULL) {
 
   if (!is.character(code) || anyNA(code)) {
     stop("`code` must be a character vector without missing values", call. = FALSE)
@@ -141,7 +149,35 @@ qualify_calls <- function(code, use_packages, ignore_functions,
     ), call. = FALSE)
   }
 
-  qualify <- !skip & !is.na(pkgs) & pkgs != "base"
+  ambiguous <- logical(length(funs))
+  others <- c(uncertain, setdiff(maskers, uncertain))
+  if (length(others) > 0) {
+    other_exports <- lapply(others, function(pkg) {
+      suppressWarnings(suppressMessages(getNamespaceExports(pkg)))
+    })
+    base_exports <- getNamespaceExports("base")
+    rivals <- lapply(seq_along(funs), function(i) {
+      if (skip[i] || is.na(pkgs[i]) || pkgs[i] %in% c("base", attached)) return(character())
+      exports <- vapply(other_exports, function(e) funs[i] %in% e, logical(1))
+      rivals <- setdiff(others[exports], pkgs[i])
+      if (pkgs[i] %in% uncertain && funs[i] %in% base_exports) c(rivals, "base") else rivals
+    })
+    ambiguous <- lengths(rivals) > 0
+    if (any(ambiguous)) {
+      first <- !duplicated(funs) & ambiguous
+      warning(sprintf(
+        "Left %d call(s) unchanged because their package depends on how the code is run: %s. Pass `use_packages` to choose.",
+        sum(ambiguous),
+        paste0(
+          "`", calls$text[first], "()` (",
+          vapply(which(first), function(i) paste(c(pkgs[i], rivals[[i]]), collapse = " or "), character(1)),
+          ")", collapse = ", "
+        )
+      ), call. = FALSE)
+    }
+  }
+
+  qualify <- !skip & !ambiguous & !is.na(pkgs) & pkgs != "base"
   lines   <- insert_prefixes(
     lines, calls$line1[qualify], calls$col1[qualify], paste0(pkgs[qualify], "::")
   )

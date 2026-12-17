@@ -71,6 +71,16 @@ functions, such as \code{librarian::shelf()}, are skipped with a warning,
 because their packages can't be inferred.
 }
 
+Other files of the same project and R's startup profiles (\code{Rprofile.site}
+and the nearest \code{.Rprofile}, else \verb{~/.Rprofile}, with the files they source)
+may attach further packages before a script runs. A call that only one such
+package exports, and base does not, is qualified with it. A call that such a
+package could mask, such as \code{filter()} from stats when \code{.Rprofile} attaches
+dplyr, is left unchanged with a warning. Packages attached in the current R
+session can also leave a call unchanged, but never decide its prefix. The
+project is the nearest directory with \code{.git}, \code{DESCRIPTION}, an \code{.Rproj}
+file, \code{renv.lock}, \verb{_quarto.yml} or \code{.here} below the home directory.
+
 In all files of a package, imported functions, see \code{\link[=imported_functions]{imported_functions()}},
 and the functions that the package defines are left unchanged.
 }

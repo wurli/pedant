@@ -21,6 +21,16 @@
 #'   functions, such as `librarian::shelf()`, are skipped with a warning,
 #'   because their packages can't be inferred.
 #'
+#' Other files of the same project and R's startup profiles (`Rprofile.site`
+#' and the nearest `.Rprofile`, else `~/.Rprofile`, with the files they source)
+#' may attach further packages before a script runs. A call that only one such
+#' package exports, and base does not, is qualified with it. A call that such a
+#' package could mask, such as `filter()` from stats when `.Rprofile` attaches
+#' dplyr, is left unchanged with a warning. Packages attached in the current R
+#' session can also leave a call unchanged, but never decide its prefix. The
+#' project is the nearest directory with `.git`, `DESCRIPTION`, an `.Rproj`
+#' file, `renv.lock`, `_quarto.yml` or `.here` below the home directory.
+#'
 #' In all files of a package, imported functions, see [imported_functions()],
 #' and the functions that the package defines are left unchanged.
 #'
@@ -94,27 +104,34 @@ qualify_pkg <- function(pkg = ".", use_packages = NULL, ignore_functions = NULL)
 qualify_files <- function(files, use_packages, ignore_functions) {
 
   inferred <- character()
-  # Package contexts are shared by all files of a package
+  # Package contexts and project scans are shared by the files they cover
   pkg_contexts <- list()
+  cache <- new.env(parent = emptyenv())
 
   changed <- vapply(files, function(file) {
     tryCatch(
       {
         pkgs   <- use_packages
         ignore <- ignore_functions
+        context <- NULL
         if (is.null(pkgs) || is.null(ignore)) {
           pkg <- package_root(file)
           if (!is.null(pkg)) {
             pkg_contexts[[pkg]] <<- pkg_contexts[[pkg]] %||% package_context(pkg)
           }
-          context <- file_context(file, pkg_contexts[[pkg %||% ""]])
+          context <- file_context(file, pkg_contexts[[pkg %||% ""]], cache)
           pkgs    <- pkgs %||% context$use_packages
           ignore  <- ignore %||% context$ignore_functions
         }
         if (is.null(use_packages)) {
           inferred[file] <<- deparse_call(pkgs)
+        } else {
+          # Packages the user chose are not second-guessed
+          context <- NULL
         }
-        qualify_one_file(file, pkgs, ignore)
+        qualify_one_file(
+          file, pkgs, ignore, context$attached, context$uncertain, context$maskers
+        )
       },
       error = function(e) {
         warning("Skipped ", file, ": ", conditionMessage(e), call. = FALSE)
@@ -138,7 +155,8 @@ qualify_files <- function(files, use_packages, ignore_functions) {
 
 }
 
-qualify_one_file <- function(file, use_packages, ignore_functions) {
+qualify_one_file <- function(file, use_packages, ignore_functions,
+                             attached = NULL, uncertain = NULL, maskers = NULL) {
 
   src   <- read_source(file)
   lines <- src$lines
@@ -147,8 +165,16 @@ qualify_one_file <- function(file, use_packages, ignore_functions) {
   if (length(rows) > 0) {
     # All chunks of a document are qualified together, so a function defined in
     # one chunk is known in the others
-    lines[rows] <- qualify_calls(
-      lines[rows], use_packages, ignore_functions, allow_partial = FALSE
+    lines[rows] <- withCallingHandlers(
+      qualify_calls(
+        lines[rows], use_packages, ignore_functions,
+        allow_partial = FALSE, attached = attached, uncertain = uncertain,
+        maskers = maskers
+      ),
+      warning = function(w) {
+        warning(file, ": ", conditionMessage(w), call. = FALSE)
+        invokeRestart("muffleWarning")
+      }
     )
   }
 
@@ -205,9 +231,9 @@ r_chunks <- function(lines) {
 
 # Line ranges of the code in a file that R can parse. A script must parse as a
 # whole; a markdown chunk that does not parse is skipped.
-code_rows <- function(lines, file, warn = FALSE) {
+code_rows <- function(lines, file, warn = FALSE, strict = TRUE) {
   if (!is_markdown(file)) {
-    parse(text = lines, keep.source = FALSE)
+    if (strict) parse(text = lines, keep.source = FALSE)
     return(list(seq_along(lines)))
   }
   chunks <- r_chunks(lines)
@@ -237,6 +263,7 @@ package_root <- function(file) {
 package_context <- function(pkg) {
   list(
     root             = pkg,
+    name             = pkgload::pkg_name(pkg),
     use_packages     = current_packages(pkg),
     ignore_functions = c(imported_functions(pkg), defined_functions(pkg))
   )
@@ -245,33 +272,160 @@ package_context <- function(pkg) {
 # Files in a package's R directory run in the package namespace. Other files,
 # including tests and vignettes of a package, use the packages they attach.
 # A package's own and imported functions stay unqualified in all its files.
-file_context <- function(file, pkg_context = NULL) {
-  dir <- dirname(normalizePath(file, winslash = "/"))
-  if (!is.null(pkg_context) && dir == file.path(pkg_context$root, "R")) {
+#
+# Other files of the project and R's startup profiles may attach further
+# packages before a script runs. These are `uncertain`: a call that only one of
+# them exports is qualified with it, and a call that they could mask is left
+# unchanged. Packages attached in the current session are `maskers`: they can
+# only leave calls unchanged, so the session never decides a prefix.
+file_context <- function(file, pkg_context = NULL, cache = new.env()) {
+  path <- normalizePath(file, winslash = "/")
+  if (!is.null(pkg_context) && dirname(path) == file.path(pkg_context$root, "R")) {
     return(pkg_context)
   }
   lines    <- readLines(file, warn = FALSE, encoding = "UTF-8")
   code     <- lapply(code_rows(lines, file), function(rows) lines[rows])
   attached <- attached_packages(code)
+  known    <- c(attached, pkg_context$name, getOption("defaultPackages"), "base")
+
+  root <- project_root(dirname(path))
+  if (is.null(cache[[root]])) {
+    assign(root, project_packages(root), envir = cache)
+  }
+  uncertain <- setdiff(unique(c(cache[[root]], profile_packages(path))), known)
+  installed <- vapply(uncertain, function(p) nzchar(system.file(package = p)), logical(1))
+  if (!all(installed)) {
+    warning(
+      file, ": can't check calls against packages that are attached elsewhere ",
+      "but not installed: ", paste(uncertain[!installed], collapse = ", "),
+      call. = FALSE
+    )
+  }
+  uncertain <- uncertain[installed]
+
   list(
-    use_packages     = unique(c(rev(attached), getOption("defaultPackages"), "base")),
-    ignore_functions = pkg_context$ignore_functions
+    use_packages     = unique(c(rev(attached), getOption("defaultPackages"), uncertain, "base")),
+    ignore_functions = pkg_context$ignore_functions,
+    attached         = attached,
+    uncertain        = uncertain,
+    maskers          = setdiff(loaded_packages(), known)
   )
+}
+
+# The nearest directory that marks a project, or `dir` itself. The home
+# directory and the directories above it never count as a project.
+project_root <- function(dir) {
+  markers <- c(".git", "DESCRIPTION", ".here", "renv.lock", "_quarto.yml", "_bookdown.yml")
+  home <- normalizePath("~", winslash = "/", mustWork = FALSE)
+  d <- dir
+  repeat {
+    if (d == home || startsWith(home, paste0(sub("/$", "", d), "/"))) return(dir)
+    if (any(file.exists(file.path(d, markers))) ||
+        length(list.files(d, pattern = "[.]Rproj$")) > 0) {
+      return(d)
+    }
+    parent <- dirname(d)
+    if (parent == d) return(dir)
+    d <- parent
+  }
+}
+
+# Packages attached anywhere in the R, R Markdown and Quarto files of a project
+project_packages <- function(root) {
+  files <- list.files(
+    root, pattern = "[.](R|Rmd|Rmarkdown|qmd)$", ignore.case = TRUE,
+    recursive = TRUE, full.names = TRUE
+  )
+  libraries <- normalizePath(.libPaths(), winslash = "/", mustWork = FALSE)
+  files <- files[!grepl("(^|/)(renv|packrat)/", files)]
+  files <- files[!vapply(normalizePath(files, winslash = "/", mustWork = FALSE), function(f) {
+    any(startsWith(f, paste0(libraries, "/")))
+  }, logical(1))]
+  unique(unlist(lapply(files, function(file) {
+    lines <- read_lines_quietly(file)
+    if (is.null(lines)) return(NULL)
+    code <- lapply(code_rows(lines, file, strict = FALSE), function(rows) lines[rows])
+    scan_attachments(code)$packages
+  })))
+}
+
+# Packages that R's startup profiles attach or add to the default packages.
+# R reads Rprofile.site and one user profile: R_PROFILE_USER, else .Rprofile
+# in the working directory, else ~/.Rprofile. The working directory of a
+# script is unknown, so the nearest .Rprofile above it counts. Files that a
+# profile sources by a literal path are read too.
+profile_packages <- function(path) {
+  site <- Sys.getenv("R_PROFILE", file.path(R.home("etc"), "Rprofile.site"))
+  user <- Sys.getenv("R_PROFILE_USER")
+  if (!nzchar(user)) {
+    dir <- dirname(path)
+    repeat {
+      if (file.exists(file.path(dir, ".Rprofile"))) {
+        user <- file.path(dir, ".Rprofile")
+        break
+      }
+      if (dirname(dir) == dir) {
+        user <- path.expand("~/.Rprofile")
+        break
+      }
+      dir <- dirname(dir)
+    }
+  }
+  read_profile <- function(file, depth) {
+    lines <- read_lines_quietly(file)
+    if (is.null(lines) || depth > 3) return(NULL)
+    found <- scan_attachments(list(lines))
+    if (length(found$unclear) > 0) {
+      warning(
+        file, " calls ", paste(unique(found$unclear), collapse = ", "),
+        ". Packages attached that way are not considered.", call. = FALSE
+      )
+    }
+    # renv's activation script attaches no packages
+    sources  <- found$sources[!grepl("renv/activate[.]R$", found$sources)]
+    absolute <- grepl("^(/|~|[A-Za-z]:)", sources)
+    sources[absolute]  <- path.expand(sources[absolute])
+    sources[!absolute] <- file.path(dirname(file), sources[!absolute])
+    c(found$packages, unlist(lapply(sources[file.exists(sources)], read_profile, depth = depth + 1)))
+  }
+  profiles <- c(site, user)
+  unique(unlist(lapply(profiles[file.exists(profiles)], read_profile, depth = 0)))
 }
 
 # Packages attached by library(), require() and pacman::p_load() calls, in
 # the order of the calls. Errors if the code attaches packages in ways that
 # can't be followed statically.
 attached_packages <- function(code) {
+  found <- scan_attachments(code, strict = TRUE)
+  # Sourced files may attach packages at any point of the script
+  unclear <- c(if (length(found$sources) > 0) "source()", found$unclear)
+  if (length(unclear) > 0) {
+    stop(
+      "Can't infer the attached packages because the file calls ",
+      paste(unique(unclear), collapse = ", "), ". Pass `use_packages`.",
+      call. = FALSE
+    )
+  }
+  # Default packages are attached at startup, and library() does not move them
+  setdiff(found$packages, c(getOption("defaultPackages"), "base"))
+}
+
+# Walk the calls in `code`, a list of character vectors. Returns the packages
+# that library(), require(), pacman::p_load() and options(defaultPackages = )
+# attach, the files that source() reads by a literal path, and the calls that
+# attach packages in ways that can't be followed. Unless `strict`, code that
+# doesn't parse is skipped.
+scan_attachments <- function(code, strict = FALSE) {
 
   pkgs <- character()
+  sources <- character()
   unclear <- character()
 
   walk <- function(x) {
     if (!is.call(x)) return()
     fun <- call_name(x)
     if (fun %in% c("library", "require")) {
-      matched <- match.call(match.fun(fun), x)
+      matched <- tryCatch(match.call(match.fun(fun), x), error = function(e) NULL)
       pkg <- matched$package
       if (!is.null(matched$character.only) && !isFALSE(matched$character.only)) {
         unclear <<- c(unclear, paste0(fun, "(character.only = )"))
@@ -286,11 +440,20 @@ attached_packages <- function(code) {
       if (any(named %in% c("char", "character.only"))) {
         unclear <<- c(unclear, "p_load(char = )")
       }
-      for (arg in args[named == ""]) {
+      for (i in which(named == "")) {
+        arg <- args[[i]]
         if (is.name(arg) || is.character(arg)) pkgs <<- c(pkgs, as.character(arg))
       }
-    } else if (fun %in% c("source", "sys.source", "shelf", "pkg_attach", "pkg_attach2", "attachNamespace")) {
+    } else if (fun %in% c("source", "sys.source")) {
+      if (length(x) > 1 && is.character(x[[2]])) {
+        sources <<- c(sources, x[[2]])
+      } else {
+        unclear <<- c(unclear, paste0(fun, "()"))
+      }
+    } else if (fun %in% c("shelf", "pkg_attach", "pkg_attach2", "attachNamespace")) {
       unclear <<- c(unclear, paste0(fun, "()"))
+    } else if (fun == "options" && "defaultPackages" %in% names(x)) {
+      pkgs <<- c(pkgs, setdiff(string_literals(x$defaultPackages), "defaultPackages"))
     }
     args <- as.list(x)[-1]
     for (i in seq_along(args)) {
@@ -306,20 +469,32 @@ attached_packages <- function(code) {
   }
 
   for (piece in code) {
-    for (expr in parse(text = piece, keep.source = FALSE)) walk(expr)
+    # parse(text = NULL) would read standard input
+    if (length(piece) == 0) next
+    exprs <- if (strict) {
+      parse(text = piece, keep.source = FALSE)
+    } else {
+      tryCatch(parse(text = piece, keep.source = FALSE), error = function(e) NULL)
+    }
+    for (expr in exprs) walk(expr)
   }
 
-  if (length(unclear) > 0) {
-    stop(
-      "Can't infer the attached packages because the file calls ",
-      paste(unique(unclear), collapse = ", "), ". Pass `use_packages`.",
-      call. = FALSE
-    )
-  }
+  list(packages = unique(pkgs), sources = unique(sources), unclear = unclear)
 
-  # Default packages are attached at startup, and library() does not move them
-  setdiff(unique(pkgs), c(getOption("defaultPackages"), "base"))
+}
 
+# NULL for files that can't be read, such as broken links
+read_lines_quietly <- function(file) {
+  tryCatch(
+    suppressWarnings(readLines(file, warn = FALSE, encoding = "UTF-8")),
+    error = function(e) NULL
+  )
+}
+
+string_literals <- function(x) {
+  if (is.character(x)) return(x)
+  if (is.call(x)) return(unlist(lapply(as.list(x)[-1], string_literals)))
+  character()
 }
 
 # Name of the function a call calls, without `pkg::`. Calls of calls, such as
