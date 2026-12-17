@@ -32,6 +32,8 @@
 #' @param ignore_functions Functions to ignore when applying the transformation
 #'
 #' @return The transformed `code`, with the same length as `code`
+#' @seealso [qualify_file()], [qualify_dir()] and [qualify_pkg()] to transform
+#'   files in place.
 #' @export
 #'
 #' @examples
