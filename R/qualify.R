@@ -79,15 +79,7 @@ qualify_dir <- function(path = ".",
                         use_packages = NULL,
                         ignore_functions = NULL,
                         recursive = TRUE) {
-  files <- list.files(
-    path,
-    pattern = "[.](R|Rmd|Rmarkdown|qmd)$",
-    ignore.case = TRUE,
-    recursive = recursive,
-    full.names = TRUE
-  )
-  files <- files[!grepl("(^|/)(renv|packrat)/", files)]
-  qualify_files(files, use_packages, ignore_functions)
+  qualify_files(source_files(path, recursive), use_packages, ignore_functions)
 }
 
 #' @rdname qualify_text
@@ -216,6 +208,17 @@ is_markdown <- function(file) {
   grepl("[.](Rmd|Rmarkdown|qmd)$", file, ignore.case = TRUE)
 }
 
+# The R, R Markdown and Quarto files in `dir`, outside its `renv` and `packrat`
+# directories. The path to `dir` itself may contain these names.
+source_files <- function(dir, recursive = TRUE) {
+  files <- list.files(
+    dir, pattern = "[.](R|Rmd|Rmarkdown|qmd)$", ignore.case = TRUE,
+    recursive = recursive
+  )
+  files <- files[!grepl("(^|/)(renv|packrat)/", files)]
+  file.path(dir, files)
+}
+
 # Line ranges of the R code chunks in a markdown document
 r_chunks <- function(lines) {
   starts <- which(grepl(chunk_begin, lines))
@@ -332,12 +335,8 @@ project_root <- function(dir) {
 
 # Packages attached anywhere in the R, R Markdown and Quarto files of a project
 project_packages <- function(root) {
-  files <- list.files(
-    root, pattern = "[.](R|Rmd|Rmarkdown|qmd)$", ignore.case = TRUE,
-    recursive = TRUE, full.names = TRUE
-  )
+  files <- source_files(root)
   libraries <- normalizePath(.libPaths(), winslash = "/", mustWork = FALSE)
-  files <- files[!grepl("(^|/)(renv|packrat)/", files)]
   files <- files[!vapply(normalizePath(files, winslash = "/", mustWork = FALSE), function(f) {
     any(startsWith(f, paste0(libraries, "/")))
   }, logical(1))]
