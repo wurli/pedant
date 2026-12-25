@@ -479,8 +479,18 @@ scan_attachments <- function(code, strict = FALSE) {
     for (expr in exprs) walk(expr)
   }
 
-  list(packages = unique(pkgs), sources = unique(sources), unclear = unclear)
+  list(packages = with_core_packages(pkgs), sources = unique(sources), unclear = unclear)
 
+}
+
+# Attaching tidyverse or tidymodels also attaches the packages in their `core`,
+# after the package itself and in that order. Functions such as
+# dplyr::filter() come from those, not from the package that is named.
+with_core_packages <- function(pkgs) {
+  unique(as.character(unlist(lapply(pkgs, function(pkg) {
+    meta <- pkg %in% c("tidyverse", "tidymodels") && nzchar(system.file(package = pkg))
+    c(pkg, if (meta) get0("core", envir = asNamespace(pkg), inherits = FALSE))
+  }))))
 }
 
 # NULL for files that can't be read, such as broken links
