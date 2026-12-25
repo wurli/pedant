@@ -85,6 +85,26 @@ test_that("qualify_dir() processes R and markdown files and skips renv", {
   expect_identical(readLines(file.path(dir, "renv", "activate.R")), "filter(x)")
 })
 
+test_that("a project directory named renv or packrat is not skipped", {
+  local_profiles()
+  for (name in c("renv", "packrat")) {
+    root <- file.path(tempfile(), name)
+    dir.create(file.path(root, name), recursive = TRUE)
+    file.create(file.path(root, ".here"))
+    writeLines("library(dplyr)", file.path(root, "setup.R"))
+    writeLines("filter(x)", file.path(root, "run.R"))
+    writeLines("filter(x)", file.path(root, name, "activate.R"))
+
+    # dplyr, attached by another file of the project, could mask filter()
+    expect_warning(suppressMessages(qualify_file(file.path(root, "run.R"))), "filter")
+    expect_identical(readLines(file.path(root, "run.R")), "filter(x)")
+
+    out <- qualify_dir(root, use_packages = "dplyr")
+    expect_identical(sort(basename(out$file)), c("run.R", "setup.R"))
+    expect_identical(readLines(file.path(root, name, "activate.R")), "filter(x)")
+  }
+})
+
 test_that("qualify_pkg() leaves imports and the package's own functions alone", {
   skip_if_not_installed("pkgload")
   pkg <- tempfile("pkg")
