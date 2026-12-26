@@ -279,3 +279,32 @@ test_that("unreadable project files and a home directory with .git are handled",
   expect_message(out <- qualify_file(script), "use_packages")
   expect_identical(readLines(script), "stats::filter(df, x > 1)")
 })
+
+test_that("qualify_file() knows the packages that library(tidyverse) attaches", {
+  skip_if_not_installed("dplyr")
+  local_profiles()
+  # A stand-in for tidyverse, so that the test doesn't need it installed
+  pkg <- file.path(tempfile("meta"), "tidyverse")
+  lib <- tempfile("lib")
+  dir.create(file.path(pkg, "R"), recursive = TRUE)
+  dir.create(lib)
+  on.exit(unlink(c(dirname(pkg), lib), recursive = TRUE))
+  writeLines(
+    c("Package: tidyverse", "Version: 0.0.1", "Title: Stand-in", "Description: Stand-in.",
+      "License: MIT", "Author: A", "Maintainer: A <a@example.com>"),
+    file.path(pkg, "DESCRIPTION")
+  )
+  writeLines("", file.path(pkg, "NAMESPACE"))
+  writeLines('core <- "dplyr"', file.path(pkg, "R", "attach.R"))
+  utils::install.packages(pkg, lib = lib, repos = NULL, type = "source", quiet = TRUE)
+  old <- .libPaths()
+  on.exit(.libPaths(old), add = TRUE)
+  .libPaths(c(lib, old))
+  if ("tidyverse" %in% loadedNamespaces()) unloadNamespace("tidyverse")
+  on.exit(unloadNamespace("tidyverse"), add = TRUE, after = FALSE)
+
+  script <- local_file(c("library(tidyverse)", "filter(mtcars, mpg > 25)"))
+  suppressMessages(qualify_file(script))
+
+  expect_identical(readLines(script), c("library(tidyverse)", "dplyr::filter(mtcars, mpg > 25)"))
+})
