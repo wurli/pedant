@@ -319,7 +319,8 @@ project_root <- function(dir) {
   home <- normalizePath("~", winslash = "/", mustWork = FALSE)
   d <- dir
   repeat {
-    if (d == home || startsWith(home, paste0(sub("/$", "", d), "/"))) return(dir)
+    real <- normalizePath(d, winslash = "/", mustWork = FALSE)
+    if (real == home || startsWith(home, paste0(sub("/$", "", real), "/"))) return(dir)
     if (any(file.exists(file.path(d, markers))) ||
         length(list.files(d, pattern = "[.]Rproj$")) > 0) {
       return(d)
